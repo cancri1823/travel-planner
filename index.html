@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>全方位旅遊與登山規劃系統 (Sheets 協作版)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    body { font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif; }
+    .custom-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+    .custom-scroll::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 999px; }
+    .accordion-content { display: none; }
+    .accordion-item.open .accordion-content { display: block; }
+    .accordion-item.open .accordion-arrow { transform: rotate(180deg); }
+    .leaflet-container { font-family: inherit; z-index: 1; }
+    .pin-marker {
+      width: 28px; height: 28px; border-radius: 50% 50% 50% 0;
+      transform: rotate(-45deg); border: 2px solid #fff;
+      box-shadow: 0 2px 6px rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center;
+    }
+    .pin-marker span { transform: rotate(45deg); color: #fff; font-size: 12px; font-weight: 700; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen">
+
+<!-- ==================== 入口總覽頁面 ==================== -->
+<div id="portalView" class="min-h-screen flex flex-col">
+  <header class="bg-gradient-to-r from-slate-900 via-slate-800 to-teal-900 text-white shadow-md sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <span class="text-2xl">🗺️</span>
+        <div>
+          <h1 class="text-lg font-bold leading-tight">全方位旅遊與登山規劃系統</h1>
+          <p id="syncStatusBar" class="text-xs text-slate-300">尚未綁定 Google 試算表（目前為本機模式）</p>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnPortalNewTrip" type="button" class="px-3.5 py-2 bg-emerald-500 hover:bg-emerald-600 text-white text-sm font-semibold rounded-lg shadow">＋ 新旅遊</button>
+        <button id="btnPullSheets" type="button" class="px-3 py-2 bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold rounded-lg">🔄 同步最新</button>
+        <button id="btnShareLink" type="button" class="px-3 py-2 bg-amber-500 hover:bg-amber-600 text-slate-900 text-sm font-semibold rounded-lg">🔗 複製共用連結</button>
+        <button id="btnPortalSettings" type="button" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-white text-sm rounded-lg">⚙️ 試算表 / 備份</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 space-y-6">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+      <div class="lg:col-span-5 relative">
+        <input id="portalSearch" type="text" placeholder="🔍 搜尋旅程名稱、地點、旅伴..." class="w-full pl-4 pr-10 py-2.5 bg-white border border-slate-300 rounded-xl shadow-sm text-sm focus:outline-none focus:ring-2 focus:ring-teal-500" />
+        <button id="btnClearSearch" type="button" class="hidden absolute right-3 top-2.5 text-slate-400 hover:text-slate-600">✕</button>
+      </div>
+      <div id="portalStats" class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-3"></div>
+    </div>
+
+    <div id="portalTabs" class="flex flex-wrap gap-2 border-b border-slate-200 pb-3">
+      <button data-tab="all" class="portal-tab px-4 py-1.5 rounded-full text-sm font-semibold bg-teal-600 text-white">全部旅程</button>
+      <button data-tab="domestic" class="portal-tab px-4 py-1.5 rounded-full text-sm font-semibold bg-white text-slate-600 border border-slate-200">🇹🇼 國內旅遊</button>
+      <button data-tab="international" class="portal-tab px-4 py-1.5 rounded-full text-sm font-semibold bg-white text-slate-600 border border-slate-200">✈️ 國外旅遊</button>
+      <button data-tab="hiking" class="portal-tab px-4 py-1.5 rounded-full text-sm font-semibold bg-white text-slate-600 border border-slate-200">⛰️ 登山 / 健行</button>
+    </div>
+
+    <div id="portalTripSections" class="space-y-8"></div>
+  </main>
+</div>
+
+<!-- ==================== 行程規劃詳細頁 ==================== -->
+<div id="plannerView" class="hidden h-screen flex flex-col overflow-hidden">
+  <header class="bg-slate-900 text-white px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow z-30 shrink-0">
+    <div class="flex items-center gap-2 min-w-0">
+      <button id="btnBackPortal" type="button" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs font-semibold shrink-0">← 返回總覽</button>
+      <h2 id="plannerTitle" class="font-bold text-sm sm:text-base truncate max-w-[180px] sm:max-w-md"></h2>
+      <span id="plannerBadges" class="flex items-center gap-1"></span>
+    </div>
+    <div class="flex items-center gap-1.5 flex-wrap">
+      <button id="btnPushCurrent" type="button" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 rounded-lg text-xs font-semibold">☁️ 同步此旅程</button>
+      <button id="btnShareTrip" type="button" class="px-2.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-slate-900 rounded-lg text-xs font-semibold">🔗 分享此旅程</button>
+      <button id="btnExpandAll" type="button" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs">全部展開</button>
+      <button id="btnCollapseAll" type="button" class="px-2.5 py-1.5 bg-slate-700 hover:bg-slate-600 rounded-lg text-xs">全部收合</button>
+      <button id="btnDuplicateCurrent" type="button" class="px-2.5 py-1.5 bg-sky-600 hover:bg-sky-700 rounded-lg text-xs">複製</button>
+      <button id="btnPlannerSettings" type="button" class="px-2.5 py-1.5 bg-teal-600 hover:bg-teal-700 rounded-lg text-xs">⚙️ 設定</button>
+      <button id="btnMobileToggle" type="button" class="lg:hidden px-2.5 py-1.5 bg-amber-400 text-slate-900 font-semibold rounded-lg text-xs">🗺️ 切換地圖</button>
+    </div>
+  </header>
+
+  <div class="flex-1 flex overflow-hidden relative">
+    <!-- 左側表單區 -->
+    <section id="plannerLeft" class="w-full lg:w-[58%] h-full overflow-y-auto custom-scroll p-3 sm:p-4 space-y-3 bg-slate-100">
+      <div id="accordionContainer" class="space-y-3 pb-12"></div>
+    </section>
+
+    <!-- 右側地圖區 -->
+    <section id="plannerRight" class="hidden lg:flex flex-col w-full lg:w-[42%] h-full border-l border-slate-300 bg-white relative">
+      <div class="p-2.5 bg-slate-50 border-b border-slate-200 space-y-2 z-20">
+        <div class="flex gap-1.5">
+          <input id="quickMapUrlInput" type="text" placeholder="快速貼上 Google 地圖連結預覽並加入景點/餐廳/住宿/伴手禮" class="flex-1 px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-teal-500" />
+          <button id="btnQuickParseUrl" type="button" class="px-3 py-1.5 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg shrink-0">解析連結</button>
+          <button id="btnOpenGoogleMaps" type="button" class="px-2.5 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-xs rounded-lg shrink-0">🌐 開 Google 地圖</button>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></i>景點</span>
+            <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-orange-500 inline-block"></i>餐廳</span>
+            <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-purple-600 inline-block"></i>住宿</span>
+            <span class="inline-flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></i>伴手禮</span>
+          </div>
+          <button id="btnFitBounds" type="button" class="px-2 py-0.5 bg-slate-200 hover:bg-slate-300 text-slate-700 rounded font-medium">縮放全部點位</button>
+        </div>
+      </div>
+
+      <div class="flex-1 relative">
+        <div id="leafletMap" class="w-full h-full"></div>
+        <div id="tempPinCard" class="hidden absolute bottom-3 left-3 right-3 bg-white/95 backdrop-blur border border-slate-300 rounded-xl shadow-2xl p-3 z-[500] space-y-2">
+          <div class="flex items-start justify-between gap-2">
+            <div class="flex-1 space-y-1">
+              <div class="text-xs font-bold text-rose-600 flex items-center gap-1.5">
+                <span>📍 已解析 Google 地圖連結</span>
+                <span id="tempPinCoord" class="font-mono text-[11px] text-slate-500"></span>
+              </div>
+              <input id="tempPinName" type="text" placeholder="地點名稱" class="w-full px-2.5 py-1 text-xs border border-slate-300 rounded-md" />
+            </div>
+            <button id="btnCloseTempPin" type="button" class="text-slate-400 hover:text-slate-700 text-sm px-1">✕</button>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+            <button data-add-type="attractions" class="temp-add-btn py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-lg">＋ 景點</button>
+            <button data-add-type="restaurants" class="temp-add-btn py-1.5 bg-orange-500 hover:bg-orange-600 text-white text-xs font-semibold rounded-lg">＋ 餐廳</button>
+            <button data-add-type="accommodations" class="temp-add-btn py-1.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-lg">＋ 住宿</button>
+            <button data-add-type="souvenirs" class="temp-add-btn py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">＋ 伴手禮</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- ==================== 新增旅程彈窗 ==================== -->
+<div id="newTripModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md overflow-hidden">
+    <div class="bg-slate-800 text-white px-5 py-3.5 flex items-center justify-between">
+      <h3 class="font-bold text-base">＋ 建立新旅程</h3>
+      <button id="btnCloseNewTrip" type="button" class="text-slate-300 hover:text-white">✕</button>
+    </div>
+    <form id="newTripForm" class="p-5 space-y-3.5 text-sm">
+      <div><label class="block text-xs font-semibold text-slate-600 mb-1">旅程名稱 *</label><input id="ntTitle" required type="text" placeholder="例：京都賞楓五日遊、雪山主東峰" class="w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-semibold text-slate-600 mb-1">主要分類</label>
+          <select id="ntCategory" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white">
+            <option value="domestic">🇹🇼 國內旅遊</option>
+            <option value="international">✈️ 國外旅遊</option>
+            <option value="hiking">⛰️ 登山 / 健行</option>
+          </select>
+        </div>
+        <div id="ntModeWrap">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">旅遊型態</label>
+          <select id="ntMode" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option value="free">自由行</option><option value="group">跟團</option></select>
+        </div>
+        <div id="ntHikingRegionWrap" class="hidden">
+          <label class="block text-xs font-semibold text-slate-600 mb-1">登山區域（跟團）</label>
+          <select id="ntHikingRegion" class="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"><option value="domestic">國內（僅台幣）</option><option value="international">國外（多幣別）</option></select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block text-xs font-semibold text-slate-600 mb-1">出發日期</label><input id="ntStart" type="date" class="w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+        <div><label class="block text-xs font-semibold text-slate-600 mb-1">回程日期</label><input id="ntEnd" type="date" class="w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+      </div>
+      <div><label class="block text-xs font-semibold text-slate-600 mb-1">主要地點</label><input id="ntLocation" type="text" class="w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+      <div><label class="block text-xs font-semibold text-slate-600 mb-1">旅伴</label><input id="ntCompanions" type="text" class="w-full px-3 py-2 border border-slate-300 rounded-lg" /></div>
+      <div class="pt-2 flex justify-end gap-2">
+        <button id="btnCancelNewTrip" type="button" class="px-4 py-2 bg-slate-200 hover:bg-slate-300 rounded-lg">取消</button>
+        <button type="submit" class="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold">建立並進入規劃</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- ==================== Google 試算表與備份設定彈窗 ==================== -->
+<div id="settingsModal" class="hidden fixed inset-0 bg-slate-900/60 z-50 flex items-center justify-center p-4">
+  <div class="bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden">
+    <div class="bg-slate-800 text-white px-5 py-3.5 flex items-center justify-between">
+      <h3 class="font-bold text-base">⚙️ Google 試算表多人協作與本機備份</h3>
+      <button id="btnCloseSettings" type="button" class="text-slate-300 hover:text-white">✕</button>
+    </div>
+    <div class="p-5 space-y-4 text-sm max-h-[80vh] overflow-y-auto">
+      <div class="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl space-y-2.5">
+        <h4 class="font-bold text-emerald-900">📊 Google Sheets (Apps Script) 共用資料庫</h4>
+        <p class="text-xs text-emerald-800">貼上部署好的 Apps Script 網頁應用程式網址（結尾為 <code class="bg-white px-1 rounded">/exec</code>），儲存後即可與旅伴同步編輯同一份試算表。</p>
+        <input id="cfgScriptUrl" type="url" placeholder="https://script.google.com/macros/s/xxxxx/exec" class="w-full px-3 py-1.5 text-xs border border-emerald-300 rounded-lg bg-white" />
+        <div class="flex flex-wrap gap-2">
+          <button id="btnSaveScriptUrl" type="button" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-lg">💾 儲存並連線同步</button>
+          <button id="btnPushAllSheets" type="button" class="px-3.5 py-2 bg-white border border-emerald-400 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold rounded-lg">⬆️ 將本機全部旅程上傳至試算表</button>
+        </div>
+        <div id="sheetsStatus" class="text-xs text-emerald-800 font-medium"></div>
+      </div>
+
+      <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl space-y-2.5">
+        <h4 class="font-bold text-slate-800">💾 本機 JSON 匯出 / 匯入</h4>
+        <div class="flex flex-wrap gap-2">
+          <button id="btnExportJson" type="button" class="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-lg">⬇️ 匯出全部資料 (.json)</button>
+          <label class="px-3.5 py-2 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-semibold rounded-lg cursor-pointer">
+            ⬆️ 匯入還原 (.json)
+            <input id="inputImportJson" type="file" accept=".json" class="hidden" />
+          </label>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="hidden fixed bottom-5 right-5 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-medium z-[9999]"></div>
+
+<script>
+(() => {
+  const DB_NAME = 'TravelPlannerDB_v2', STORE_NAME = 'trips', SETTINGS_KEY = 'travel_planner_sheets_cfg';
+  const DEFAULT_CURRENCIES = [
+    { code: 'TWD', name: '新台幣', rate: 1 }, { code: 'USD', name: '美金', rate: 32.5 },
+    { code: 'JPY', name: '日圓', rate: 0.215 }, { code: 'CNY', name: '人民幣', rate: 4.5 },
+    { code: 'EUR', name: '歐元', rate: 34.8 }, { code: 'HKD', name: '港幣', rate: 4.18 }, { code: 'KRW', name: '韓元', rate: 0.0235 }
+  ];
+  const ATTRACTION_CATS = ['風景區','網拍點','博物館','寺廟','古蹟(歷史建築)','夜市','步道','玩水地點','其他'];
+  const TRANSPORT_TYPES = ['飛機/船','高鐵','台鐵','客運','租汽(機)車','捷運/公車','公共腳踏車','步行','其他'];
+
+  const state = {
+    trips: [], currentTripId: null, portalTab: 'all', portalQuery: '',
+    scriptUrl: '',
+    map: null, markersLayer: null, markerMap: {}, tempMarker: null, tempPlace: null, mobileShowMap: false,
+    syncTimer: null
+  };
+
+  const uid = () => 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+  const num = (v) => { const n = parseFloat(v); return isNaN(n) ? 0 : n; };
+  const fmtMoney = (n) => Math.round(num(n)).toLocaleString('zh-TW');
+  const isMultiCurrency = (t) => t.category === 'international' || (t.category === 'hiking' && t.hikingRegion === 'international');
+  const isGroup = (t) => t.category === 'hiking' || t.mode === 'group';
+
+  function showToast(msg, ms = 2800) {
+    const el = document.getElementById('toast');
+    el.textContent = msg; el.classList.remove('hidden');
+    clearTimeout(el._t); el._t = setTimeout(() => el.classList.add('hidden'), ms);
+  }
+
+  function updateSyncStatusBar(text) {
+    const el = document.getElementById('syncStatusBar');
+    if (el) el.textContent = text || (state.scriptUrl ? '✅ 已連線 Google 試算表共用資料庫' : '尚未綁定 Google 試算表（目前為本機模式）');
+  }
+
+  function calcDays(s, e) {
+    if (!s || !e) return '';
+    const d = Math.round((new Date(e) - new Date(s)) / 86400000) + 1;
+    return d > 0 ? `${d} 天` : '';
+  }
+
+  function calcTripTotalTWD(trip) {
+    let total = 0;
+    (trip.transports || []).forEach(t => total += num(t.fare) + num(t.rentFee));
+    (trip.attractions || []).forEach(a => { if (a.hasTicket) total += num(a.ticketPrice); });
+    (trip.restaurants || []).forEach(r => total += num(r.budget));
+    (trip.accommodations || []).forEach(h => total += num(h.budget));
+    (trip.souvenirs || []).forEach(s => total += num(s.budget));
+    if (isMultiCurrency(trip)) {
+      const ex = (trip.exchanges || []).reduce((acc, e) => acc + num(e.amount) * num(e.rate), 0);
+      if (ex > 0) return ex;
+    }
+    return total;
+  }
+
+  function readFilesAsBase64(fileList) {
+    return Promise.all(Array.from(fileList).map(file => new Promise((res, rej) => {
+      const r = new FileReader();
+      r.onload = () => res({ id: uid(), name: file.name, type: file.type, data: r.result });
+      r.onerror = rej; r.readAsDataURL(file);
+    })));
+  }
+
+  /* ==================== Google Sheets (Apps Script) 同步 ==================== */
+  async function pullFromSheets(silent = false) {
+    if (!state.scriptUrl) {
+      if (!silent) showToast('請先點擊「⚙️ 試算表 / 備份」貼上 Apps Script 網址');
+      return false;
+    }
+    try {
+      updateSyncStatusBar('⏳ 正在從 Google 試算表同步最新資料...');
+      const res = await fetch(state.scriptUrl);
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || '讀取失敗');
+      if (Array.isArray(data.trips) && data.trips.length) {
+        await dbReplaceAll(data.trips);
+        state.trips = data.trips;
+      }
+      updateSyncStatusBar(`✅ 已同步 Google 試算表（${new Date().toLocaleTimeString()}）`);
+      if (state.currentTripId) {
+        if (state.trips.some(t => t.id === state.currentTripId)) { renderPlanner(); refreshMapMarkers(); }
+        else backToPortal();
+      } else renderPortal();
+      if (!silent) showToast(`已從試算表載入 ${state.trips.length} 筆旅程`);
+      return true;
+    } catch (err) {
+      updateSyncStatusBar('⚠️ 試算表連線失敗，目前顯示本機快取');
+      if (!silent) showToast('同步失敗：' + err.message, 4000);
+      return false;
+    }
+  }
+
+  async function pushTripToSheets(trip, silent = false) {
+    if (!state.scriptUrl || !trip) return;
+    try {
+      updateSyncStatusBar('⏳ 正在寫入 Google 試算表...');
+      const res = await fetch(state.scriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'saveTrip', trip })
+      });
+      const data = await res.json();
+      if (!data.ok) throw new Error(data.error || '寫入失敗');
+      updateSyncStatusBar(`✅ 已同步至試算表（${new Date().toLocaleTimeString()}）`);
+      if (!silent) showToast('已同步至 Google 試算表！');
+    } catch (err) {
+      updateSyncStatusBar('⚠️ 試算表寫入失敗');
+      showToast('雲端寫入失敗：' + err.message, 4500);
+    }
+  }
+
+  async function deleteTripFromSheets(id) {
+    if (!state.scriptUrl) return;
+    try {
+      await fetch(state.scriptUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'deleteTrip', id })
+      });
+    } catch {}
+  }
+
+  function schedulePushTrip(trip) {
+    if (!state.scriptUrl || !trip) return;
+    clearTimeout(state.syncTimer);
+    state.syncTimer = setTimeout(() => pushTripToSheets(trip, true), 1200);
+  }
+
+  function copyShareLink(tripId = '') {
+    if (!state.scriptUrl) return showToast('請先至「⚙️ 試算表 / 備份」設定 Apps Script 網址');
+    const url = new URL(window.location.href.split('?')[0]);
+    url.searchParams.set('api', state.scriptUrl);
+    if (tripId) url.searchParams.set('trip', tripId);
+    navigator.clipboard.writeText(url.toString())
+      .then(() => showToast('已複製旅伴共用連結！傳給旅伴即可一起編輯'))
+      .catch(() => prompt('請複製以下共用連結傳給旅伴：', url.toString()));
+  }
+
+  /* ==================== Google 地圖連結解析 ==================== */
+  function parseGoogleMapsUrl(raw) {
+    const text = (raw || '').trim();
+    if (!text) return null;
+    if (/maps\.app\.goo\.gl|goo\.gl\/maps/i.test(text)) return { isShort: true, url: text, name: '', lat: null, lng: null };
+    let name = '';
+    const pm = text.match(/\/place\/([^/@?]+)/);
+    if (pm) { try { name = decodeURIComponent(pm[1].replace(/\+/g, ' ')); } catch { name = pm[1]; } }
+    else {
+      const qm = text.match(/[?&](?:q|query)=([^&]+)/i);
+      if (qm && !/^-?\d+\.\d+[,%2C]/.test(qm[1])) { try { name = decodeURIComponent(qm[1].replace(/\+/g, ' ')); } catch { name = qm[1]; } }
+    }
+    let lat = null, lng = null;
+    let m = text.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || text.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || text.match(/[?&](?:q|query|ll)=(-?\d+\.\d+)(?:,|%2C)(-?\d+\.\d+)/i) || text.match(/^(-?\d{1,2}\.\d+)\s*[,，\s]\s*(-?\d{1,3}\.\d+)$/);
+    if (m) { lat = parseFloat(m[1]); lng = parseFloat(m[2]); }
+    return { isShort: false, url: text, name: name.trim(), lat, lng };
+  }
+
+  /* ==================== IndexedDB ==================== */
+  function openDB() {
+    return new Promise((res, rej) => {
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = (e) => { if (!e.target.result.objectStoreNames.contains(STORE_NAME)) e.target.result.createObjectStore(STORE_NAME, { keyPath: 'id' }); };
+      req.onsuccess = () => res(req.result); req.onerror = () => rej(req.error);
+    });
+  }
+  const dbGetAll = async () => { const db = await openDB(); return new Promise((res, rej) => { const r = db.transaction(STORE_NAME).objectStore(STORE_NAME).getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error); }); };
+  const dbPut = async (t) => { t.updatedAt = Date.now(); const db = await openDB(); return new Promise((res, rej) => { const tx = db.transaction(STORE_NAME, 'readwrite'); tx.objectStore(STORE_NAME).put(t); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
+  const dbDelete = async (id) => { const db = await openDB(); return new Promise((res, rej) => { const tx = db.transaction(STORE_NAME, 'readwrite'); tx.objectStore(STORE_NAME).delete(id); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
+  const dbReplaceAll = async (trips) => { const db = await openDB(); return new Promise((res, rej) => { const tx = db.transaction(STORE_NAME, 'readwrite'); const s = tx.objectStore(STORE_NAME); s.clear(); trips.forEach(t => s.put(t)); tx.oncomplete = res; tx.onerror = () => rej(tx.error); }); };
+
+  function createSampleTrips() {
+    return [{
+      id: uid(), title: '花東縱谷慢旅', category: 'domestic', mode: 'free', hikingRegion: 'domestic',
+      startDate: '2026-12-05', endDate: '2026-12-07', location: '花蓮・台東池上', companions: '家人', itineraryFiles: [],
+      transports: [{ id: uid(), type: '台鐵', date: '2026-12-05', trainNo: '408 自強3000', depTime: '07:40', arrTime: '09:50', depStation: '台北', arrStation: '花蓮', fare: 440, rentFee: 0, notes: '', files: [] }],
+      attractions: [{ id: uid(), name: '伯朗大道', category: '風景區', customCategory: '', mapUrl: 'https://www.google.com/maps/place/%E4%BC%AF%E6%9C%97%E5%A4%A7%E9%81%93/@23.0972,121.2206,16z', lat: 23.0972, lng: 121.2206, desc: '金黃稻田單車漫遊', hasTicket: false, ticketPrice: 0 }],
+      restaurants: [], accommodations: [], souvenirs: [], currencies: JSON.parse(JSON.stringify(DEFAULT_CURRENCIES)), exchanges: [], reminders: [], memo: '', updatedAt: Date.now()
+    }];
+  }
+
+  /* ==================== 入口總覽頁 ==================== */
+  function renderPortal() {
+    const q = state.portalQuery.trim().toLowerCase();
+    const filtered = state.trips.filter(t => (state.portalTab === 'all' || t.category === state.portalTab) && (!q || [t.title, t.location, t.companions].some(v => (v||'').toLowerCase().includes(q)))).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+    const c = { all: state.trips.length, d: state.trips.filter(t=>t.category==='domestic').length, i: state.trips.filter(t=>t.category==='international').length, h: state.trips.filter(t=>t.category==='hiking').length };
+    document.getElementById('portalStats').innerHTML = `
+      <div class="bg-white rounded-xl p-3 border"><div class="text-[11px] text-slate-500">總旅程數</div><div class="text-xl font-extrabold">${c.all}</div></div>
+      <div class="bg-white rounded-xl p-3 border"><div class="text-[11px] text-emerald-600">🇹🇼 國內旅遊</div><div class="text-xl font-extrabold text-emerald-700">${c.d}</div></div>
+      <div class="bg-white rounded-xl p-3 border"><div class="text-[11px] text-sky-600">✈️ 國外旅遊</div><div class="text-xl font-extrabold text-sky-700">${c.i}</div></div>
+      <div class="bg-white rounded-xl p-3 border"><div class="text-[11px] text-amber-600">⛰️ 登山/健行</div><div class="text-xl font-extrabold text-amber-700">${c.h}</div></div>`;
+    document.querySelectorAll('.portal-tab').forEach(b => b.className = b.dataset.tab===state.portalTab ? 'portal-tab px-4 py-1.5 rounded-full text-sm font-semibold bg-teal-600 text-white' : 'portal-tab px-4 py-1.5 rounded-full text-sm font-semibold bg-white text-slate-600 hover:bg-slate-200 border');
+
+    const groups = [
+      { key: 'domestic', title: '🇹🇼 國內旅遊', accent: 'border-emerald-500', btnCls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      { key: 'international', title: '✈️ 國外旅遊', accent: 'border-sky-500', btnCls: 'bg-sky-50 text-sky-700 border-sky-200' },
+      { key: 'hiking', title: '⛰️ 登山 / 健行', accent: 'border-amber-500', btnCls: 'bg-amber-50 text-amber-800 border-amber-200' }
+    ].filter(g => state.portalTab==='all' || state.portalTab===g.key);
+
+    document.getElementById('portalTripSections').innerHTML = groups.map(g => {
+      const list = filtered.filter(t => t.category===g.key);
+      const cards = list.length ? list.map(t => {
+        const days = calcDays(t.startDate, t.endDate);
+        const badge = t.category==='hiking' ? `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-800">${t.hikingRegion==='international'?'國外跟團':'國內跟團'}</span>` : `<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold ${t.mode==='group'?'bg-purple-100 text-purple-800':'bg-teal-100 text-teal-800'}">${t.mode==='group'?'跟團':'自由行'}</span>`;
+        return `<div data-open-trip="${t.id}" class="bg-white rounded-2xl border border-slate-200 hover:border-teal-400 hover:shadow-lg transition p-4 cursor-pointer flex flex-col justify-between gap-3">
+          <div class="space-y-2"><div class="flex items-start justify-between gap-2"><h3 class="font-bold text-base">${esc(t.title)}</h3>${badge}</div>
+            <div class="text-xs text-slate-500 space-y-1">
+              <div>📅 ${esc(t.startDate||'未定')} ~ ${esc(t.endDate||'未定')} ${days?`<span class="ml-1 px-1.5 py-0.5 bg-slate-100 text-slate-700 rounded">${days}</span>`:''}</div>
+              <div>📍 ${esc(t.location||'未填寫')}</div><div>👥 ${esc(t.companions||'未填寫')}</div>
+            </div></div>
+          <div class="pt-3 border-t border-slate-100 space-y-2">
+            <div class="flex flex-wrap gap-1.5 text-[11px] text-slate-600">
+              <span class="px-1.5 py-0.5 bg-slate-100 rounded">🚄 交通 ${(t.transports||[]).length}</span>
+              <span class="px-1.5 py-0.5 bg-blue-50 text-blue-700 rounded">🏞️ 景點 ${(t.attractions||[]).length}</span>
+              <span class="px-1.5 py-0.5 bg-orange-50 text-orange-700 rounded">🍜 餐廳 ${(t.restaurants||[]).length}</span>
+              <span class="px-1.5 py-0.5 bg-purple-50 text-purple-700 rounded">🏨 住宿 ${(t.accommodations||[]).length}</span>
+              <span class="px-1.5 py-0.5 bg-emerald-50 text-emerald-700 rounded">🎁 伴手禮 ${(t.souvenirs||[]).length}</span>
+            </div>
+            <div class="flex items-center justify-between pt-1">
+              <span class="text-xs font-bold text-slate-700">預算約 NT$ ${fmtMoney(calcTripTotalTWD(t))}</span>
+              <div class="flex items-center gap-1">
+                <button data-dup-trip="${t.id}" type="button" class="px-2 py-1 text-[11px] bg-slate-100 hover:bg-sky-100 hover:text-sky-700 rounded">複製</button>
+                <button data-del-trip="${t.id}" type="button" class="px-2 py-1 text-[11px] bg-slate-100 hover:bg-rose-100 hover:text-rose-700 rounded">刪除</button>
+              </div>
+            </div>
+          </div></div>`;
+      }).join('') : `<div class="col-span-full bg-white/70 border border-dashed border-slate-300 rounded-2xl p-6 text-center text-sm text-slate-400">尚無符合條件的旅程</div>`;
+      return `<section class="space-y-3"><div class="flex items-center justify-between border-l-4 ${g.accent} pl-3"><h2 class="text-lg font-bold">${g.title} <span class="text-xs font-normal text-slate-500">(${list.length})</span></h2><button data-quick-add="${g.key}" type="button" class="px-3 py-1 text-xs font-semibold rounded-lg border ${g.btnCls}">＋ 新增此分類旅程</button></div><div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">${cards}</div></section>`;
+    }).join('');
+  }
+
+  /* ==================== 視圖與詳細頁 ==================== */
+  const getCurrentTrip = () => state.trips.find(t => t.id === state.currentTripId);
+  async function saveCurrentTrip(rerenderMap = false) {
+    const trip = getCurrentTrip(); if (!trip) return;
+    await dbPut(trip); updatePlannerHeader(trip);
+    if (rerenderMap) refreshMapMarkers();
+    schedulePushTrip(trip);
+  }
+
+  function openTripPlanner(tripId) {
+    if (!state.trips.some(t => t.id === tripId)) return;
+    state.currentTripId = tripId; state.mobileShowMap = false;
+    document.getElementById('portalView').classList.add('hidden');
+    document.getElementById('plannerView').classList.remove('hidden');
+    updateMobilePane(); renderPlanner(); initMapIfNeeded();
+    setTimeout(() => { if (state.map) { state.map.invalidateSize(); refreshMapMarkers(); fitMapToMarkers(); } }, 120);
+  }
+
+  function backToPortal() {
+    state.currentTripId = null; clearTempPin();
+    document.getElementById('plannerView').classList.add('hidden');
+    document.getElementById('portalView').classList.remove('hidden');
+    renderPortal();
+  }
+
+  function updateMobilePane() {
+    const l = document.getElementById('plannerLeft'), r = document.getElementById('plannerRight'), b = document.getElementById('btnMobileToggle');
+    if (window.innerWidth >= 1024) { l.classList.remove('hidden'); r.classList.remove('hidden'); r.classList.add('flex'); return; }
+    if (state.mobileShowMap) { l.classList.add('hidden'); r.classList.remove('hidden'); r.classList.add('flex'); b.textContent = '📝 返回表單'; setTimeout(() => state.map && state.map.invalidateSize(), 100); }
+    else { l.classList.remove('hidden'); r.classList.add('hidden'); r.classList.remove('flex'); b.textContent = '🗺️ 切換地圖'; }
+  }
+
+  function updatePlannerHeader(trip) {
+    document.getElementById('plannerTitle').textContent = trip.title || '未命名旅程';
+    const catMap = { domestic: '🇹🇼 國內', international: '✈️ 國外', hiking: '⛰️ 登山/健行' };
+    const sub = trip.category==='hiking' ? (trip.hikingRegion==='international'?'國外跟團':'國內跟團') : (trip.mode==='group'?'跟團':'自由行');
+    document.getElementById('plannerBadges').innerHTML = `<span class="px-2 py-0.5 rounded text-[11px] bg-teal-700 text-teal-100">${catMap[trip.category]}</span><span class="px-2 py-0.5 rounded text-[11px] bg-slate-700 text-slate-200">${sub}</span>`;
+  }
+
+  function renderPlaceLinkBlock(listKey, item) {
+    const hasCoord = item.lat != null && item.lng != null && item.lat !== '' && item.lng !== '';
+    const hasUrl = !!(item.mapUrl && item.mapUrl.trim());
+    const btnLabel = item.name || (hasCoord ? `${Number(item.lat).toFixed(4)}, ${Number(item.lng).toFixed(4)}` : '已貼上連結');
+    const openUrl = hasUrl ? item.mapUrl : (hasCoord ? `https://www.google.com/maps/search/?api=1&query=${item.lat},${item.lng}` : '');
+    return `<div class="bg-slate-50 border border-slate-200 rounded-lg p-2 space-y-1.5">
+      <div class="flex items-center gap-1.5">
+        <input type="url" value="${esc(item.mapUrl || '')}" placeholder="貼上 Google 地圖連結（自動擷取地點名稱與座標）" onchange="window._onPasteMapUrl('${listKey}','${item.id}',this.value)" class="flex-1 px-2 py-1 text-xs border border-slate-300 rounded bg-white" />
+        <a href="https://www.google.com/maps" target="_blank" rel="noopener" class="px-2 py-1 bg-white border border-slate-300 hover:bg-slate-100 rounded text-[11px] shrink-0">🌐 找連結</a>
+      </div>
+      ${(hasCoord || hasUrl) ? `<div class="flex flex-wrap items-center gap-1.5">
+        ${hasCoord ? `<button type="button" onclick="window._focusPlaceOnMap('${listKey}','${item.id}')" class="inline-flex items-center gap-1 px-2.5 py-1 bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold rounded-lg">📍 在地圖上顯示：${esc(btnLabel)}</button>` : `<span class="text-[11px] text-amber-700 font-medium">⚠️ 請點「原連結」開啟後複製完整網址貼回以取得座標</span>`}
+        ${openUrl ? `<a href="${esc(openUrl)}" target="_blank" rel="noopener" class="px-2 py-1 bg-white border border-slate-300 hover:bg-blue-50 text-blue-700 text-[11px] font-semibold rounded-lg">🔗 原連結</a>` : ''}
+      </div>` : ''}
+    </div>`;
+  }
+
+  function accordionShell(key, icon, title, countText, bodyHtml, openDefault = false) {
+    return `<div class="accordion-item bg-white rounded-2xl border border-slate-200 overflow-hidden ${openDefault?'open':''}" data-acc="${key}">
+      <button type="button" class="accordion-header w-full px-4 py-3 flex items-center justify-between bg-white hover:bg-slate-50 text-left">
+        <div class="flex items-center gap-2"><span class="text-lg">${icon}</span><span class="font-bold text-sm sm:text-base">${title}</span>${countText?`<span class="px-2 py-0.5 bg-slate-100 text-slate-600 rounded-full text-xs font-semibold">${countText}</span>`:''}</div>
+        <span class="accordion-arrow text-slate-400 transition-transform">▼</span>
+      </button>
+      <div class="accordion-content border-t border-slate-100 p-3.5 sm:p-4 bg-slate-50/50 space-y-3">${bodyHtml}</div>
+    </div>`;
+  }
+
+  function renderFileChips(files, ownerType, itemId = '') {
+    if (!files?.length) return '';
+    return `<div class="flex flex-wrap gap-1.5 pt-1">` + files.map(f => `<span class="inline-flex items-center gap-1.5 px-2 py-1 bg-white border border-slate-300 rounded-lg text-xs"><a href="${f.data}" download="${esc(f.name)}" class="text-teal-700 hover:underline max-w-[160px] truncate">📎 ${esc(f.name)}</a><button type="button" onclick="window._delFile('${ownerType}','${itemId}','${f.id}')" class="text-rose-500 font-bold">×</button></span>`).join('') + `</div>`;
+  }
+
+  function renderTransportFields(t) {
+    const id = t.id;
+    const inp = (f, l, v, tp = 'text', ex = '') => `<div><label class="block text-[11px] text-slate-500 mb-0.5">${l}</label><input type="${tp}" value="${esc(v)}" ${ex} onchange="window._updItem('transports','${id}','${f}',this.value)" class="w-full px-2 py-1 text-xs border border-slate-300 rounded bg-white" /></div>`;
+    if (t.type === '飛機/船') return `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${inp('date','日期',t.date,'date')}${inp('depTime','出發時間',t.depTime,'time')}${inp('arrTime','抵達時間',t.arrTime,'time')}${inp('depCountry','出發國家',t.depCountry)}${inp('depCity','出發城市',t.depCity)}${inp('depAirport','出發機場/港口',t.depAirport)}${inp('arrCountry','抵達國家',t.arrCountry)}${inp('arrCity','抵達城市',t.arrCity)}${inp('arrAirport','抵達機場/港口',t.arrAirport)}${inp('carrier','航空公司/船公司',t.carrier)}${inp('flightNo','航/船班號',t.flightNo)}<div><label class="block text-[11px] text-indigo-700 font-semibold mb-0.5">訂位代號 (PNR)</label><input type="text" value="${esc(t.bookingCode)}" oninput="this.value=this.value.toUpperCase()" onchange="window._updItem('transports','${id}','bookingCode',this.value.toUpperCase(),true)" class="w-full px-2 py-1 text-xs font-mono font-bold uppercase border border-indigo-300 rounded bg-indigo-50/40" /></div>${inp('duration','航程時間',t.duration)}${inp('fare','票價 (NT$)',t.fare,'number')}</div>`;
+    if (['高鐵','台鐵','客運'].includes(t.type)) return `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${inp('date','出發日期',t.date,'date')}${inp('trainNo','班次',t.trainNo)}${inp('depTime','出發時間',t.depTime,'time')}${inp('arrTime','抵達時間',t.arrTime,'time')}${inp('depStation','出發站',t.depStation)}${inp('arrStation','抵達站',t.arrStation)}${inp('fare','票價 (NT$)',t.fare,'number')}</div>`;
+    if (t.type === '租汽(機)車') return `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${inp('date','日期',t.date,'date')}<div><label class="block text-[11px] text-slate-500 mb-0.5">車種</label><div class="flex gap-3 py-1 text-xs"><label><input type="radio" name="v_${id}" ${t.vehicleType!=='機車'?'checked':''} onchange="window._updItem('transports','${id}','vehicleType','汽車')">汽車</label><label><input type="radio" name="v_${id}" ${t.vehicleType==='機車'?'checked':''} onchange="window._updItem('transports','${id}','vehicleType','機車')">機車</label></div></div>${inp('rentalShop','租車行',t.rentalShop)}${inp('rentFee','租車費用 (NT$)',t.rentFee,'number')}${inp('startTime','租車時間',t.startTime,'time')}${inp('endTime','還車時間',t.endTime,'time')}</div>`;
+    if (t.type === '捷運/公車') return `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${inp('date','日期',t.date,'date')}${inp('lineName','捷運/公車號次',t.lineName)}${inp('depStation','起站',t.depStation)}${inp('arrStation','訖站',t.arrStation)}${inp('fare','票價',t.fare,'number')}</div>`;
+    if (t.type === '公共腳踏車') return `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${inp('date','日期',t.date,'date')}${inp('depStation','租借站',t.depStation)}${inp('depTime','租借時間',t.depTime,'time')}${inp('arrStation','還車站',t.arrStation)}${inp('arrTime','還車時間',t.arrTime,'time')}</div>`;
+    if (t.type === '步行') return `<div class="grid grid-cols-2 gap-2">${inp('date','日期',t.date,'date')}${inp('depStation','起訖路線',t.depStation)}</div>`;
+    return `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2">${inp('customType','自訂交通方式',t.customType)}${inp('date','日期',t.date,'date')}${inp('fare','費用 (NT$)',t.fare,'number')}</div>`;
+  }
+
+  function renderPlanner() {
+    const trip = getCurrentTrip(); if (!trip) return;
+    updatePlannerHeader(trip);
+    const openKeys = new Set(Array.from(document.querySelectorAll('.accordion-item.open')).map(el => el.dataset.acc));
+    const first = document.getElementById('accordionContainer').children.length === 0;
+    const isOpen = (k, def = false) => first ? def : openKeys.has(k);
+
+    const generalHtml = `<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+      <div class="sm:col-span-2"><label class="block font-semibold text-slate-600 mb-1">旅程名稱</label><input type="text" value="${esc(trip.title)}" onchange="window._updTrip('title',this.value)" class="w-full px-3 py-1.5 border rounded-lg bg-white" /></div>
+      <div><label class="block font-semibold text-slate-600 mb-1">主分類</label><select onchange="window._updTrip('category',this.value,true)" class="w-full px-3 py-1.5 border rounded-lg bg-white"><option value="domestic" ${trip.category==='domestic'?'selected':''}>🇹🇼 國內旅遊</option><option value="international" ${trip.category==='international'?'selected':''}>✈️ 國外旅遊</option><option value="hiking" ${trip.category==='hiking'?'selected':''}>⛰️ 登山/健行</option></select></div>
+      <div><label class="block font-semibold text-slate-600 mb-1">${trip.category==='hiking'?'登山區域（跟團）':'旅遊型態'}</label>${trip.category==='hiking'
+        ? `<select onchange="window._updTrip('hikingRegion',this.value,true)" class="w-full px-3 py-1.5 border rounded-lg bg-white"><option value="domestic" ${trip.hikingRegion!=='international'?'selected':''}>國內（僅台幣）</option><option value="international" ${trip.hikingRegion==='international'?'selected':''}>國外（多幣別）</option></select>`
+        : `<select onchange="window._updTrip('mode',this.value,true)" class="w-full px-3 py-1.5 border rounded-lg bg-white"><option value="free" ${trip.mode!=='group'?'selected':''}>自由行</option><option value="group" ${trip.mode==='group'?'selected':''}>跟團</option></select>`}</div>
+      <div><label class="block font-semibold text-slate-600 mb-1">出發日期</label><input type="date" value="${esc(trip.startDate)}" onchange="window._updTrip('startDate',this.value)" class="w-full px-3 py-1.5 border rounded-lg bg-white" /></div>
+      <div><label class="block font-semibold text-slate-600 mb-1">回程日期</label><input type="date" value="${esc(trip.endDate)}" onchange="window._updTrip('endDate',this.value)" class="w-full px-3 py-1.5 border rounded-lg bg-white" /></div>
+      <div><label class="block font-semibold text-slate-600 mb-1">地點</label><input type="text" value="${esc(trip.location)}" onchange="window._updTrip('location',this.value)" class="w-full px-3 py-1.5 border rounded-lg bg-white" /></div>
+      <div><label class="block font-semibold text-slate-600 mb-1">旅伴</label><input type="text" value="${esc(trip.companions)}" onchange="window._updTrip('companions',this.value)" class="w-full px-3 py-1.5 border rounded-lg bg-white" /></div>
+      ${isGroup(trip) ? `<div class="sm:col-span-2 p-3 bg-amber-50 border border-amber-200 rounded-xl space-y-2"><div class="flex items-center justify-between"><span class="font-bold text-amber-900">📄 跟團行程檔案（若要同步試算表建議改貼雲端連結）</span><label class="px-2.5 py-1 bg-amber-600 text-white rounded-lg cursor-pointer font-semibold">＋ 上傳<input type="file" multiple class="hidden" onchange="window._uploadFile('itinerary','',this.files)" /></label></div>${renderFileChips(trip.itineraryFiles,'itinerary')}</div>` : ''}
+    </div>`;
+
+    const transportsHtml = `<div class="flex justify-end"><button type="button" onclick="window._addItem('transports')" class="px-3 py-1.5 bg-teal-600 text-white text-xs font-semibold rounded-lg">＋ 新增交通段點</button></div>
+      <div class="space-y-3">${(trip.transports||[]).map((t, idx) => `<div class="bg-white border rounded-xl p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b">
+          <div class="flex items-center gap-2"><span class="text-xs font-bold text-slate-400">#${idx+1}</span>
+            <select onchange="window._updItem('transports','${t.id}','type',this.value,true)" class="px-2 py-1 text-xs font-bold border rounded-lg bg-slate-50">${TRANSPORT_TYPES.map(tp=>`<option value="${tp}" ${t.type===tp?'selected':''}>${tp}</option>`).join('')}</select>
+            ${t.type==='飛機/船'&&t.bookingCode?`<span class="px-2 py-0.5 bg-indigo-100 text-indigo-800 font-mono text-xs font-bold rounded">訂位代號: ${esc(t.bookingCode)}</span>`:''}
+          </div>
+          <div class="flex gap-1 text-xs">
+            <button type="button" onclick="window._moveItem('transports',${idx},-1)" class="px-1.5 py-0.5 bg-slate-100 rounded">↑</button>
+            <button type="button" onclick="window._moveItem('transports',${idx},1)" class="px-1.5 py-0.5 bg-slate-100 rounded">↓</button>
+            <button type="button" onclick="window._delItem('transports','${t.id}')" class="px-2 py-0.5 bg-rose-50 text-rose-600 rounded">刪除</button>
+          </div>
+        </div>
+        ${renderTransportFields(t)}
+        <input type="text" value="${esc(t.notes)}" placeholder="文字說明 / 備註" onchange="window._updItem('transports','${t.id}','notes',this.value)" class="w-full px-2 py-1 text-xs border rounded" />
+        <label class="inline-block px-2.5 py-1 bg-slate-100 text-[11px] font-semibold rounded-lg cursor-pointer">📎 上傳車票/檔案<input type="file" multiple class="hidden" onchange="window._uploadFile('transport','${t.id}',this.files)" /></label>
+        ${renderFileChips(t.files,'transport',t.id)}
+      </div>`).join('') || '<p class="text-xs text-slate-400 text-center py-2">尚未新增交通資訊</p>'}</div>`;
+
+    const attractionsHtml = `<div class="flex justify-end"><button type="button" onclick="window._addItem('attractions')" class="px-3 py-1.5 bg-blue-600 text-white text-xs font-semibold rounded-lg">＋ 新增景點/地點</button></div>
+      <div class="space-y-3">${(trip.attractions||[]).map(a => `<div class="bg-white border-l-4 border-blue-500 border rounded-xl p-3 space-y-2 text-xs">
+        <div class="flex items-center justify-between gap-2"><input type="text" value="${esc(a.name)}" placeholder="景點名稱" onchange="window._updItem('attractions','${a.id}','name',this.value,true,true)" class="flex-1 font-bold text-sm px-2 py-1 border rounded" /><button type="button" onclick="window._delItem('attractions','${a.id}')" class="px-2 py-1 bg-rose-50 text-rose-600 rounded">刪除</button></div>
+        ${renderPlaceLinkBlock('attractions', a)}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">景點分類</label><select onchange="window._updItem('attractions','${a.id}','category',this.value,true)" class="w-full px-2 py-1 border rounded bg-white">${ATTRACTION_CATS.map(c=>`<option value="${c}" ${a.category===c?'selected':''}>${c}</option>`).join('')}</select></div>
+          ${a.category==='其他'?`<div><label class="block text-[11px] text-slate-500 mb-0.5">自訂分類</label><input type="text" value="${esc(a.customCategory)}" onchange="window._updItem('attractions','${a.id}','customCategory',this.value)" class="w-full px-2 py-1 border rounded" /></div>`:''}
+        </div>
+        <textarea rows="2" placeholder="景點介紹" onchange="window._updItem('attractions','${a.id}','desc',this.value)" class="w-full px-2 py-1 border rounded">${esc(a.desc)}</textarea>
+        <div class="flex flex-wrap items-center gap-3"><label class="flex items-center gap-1.5 font-semibold"><input type="checkbox" ${a.hasTicket?'checked':''} onchange="window._updItem('attractions','${a.id}','hasTicket',this.checked,true)" /> 需要門票</label>${a.hasTicket?`<div class="flex items-center gap-1.5"><span>門票 (NT$)</span><input type="number" value="${esc(a.ticketPrice)}" onchange="window._updItem('attractions','${a.id}','ticketPrice',this.value)" class="w-28 px-2 py-1 border rounded" /></div>`:'<span class="text-emerald-600">免費 / 無門票</span>'}</div>
+      </div>`).join('') || '<p class="text-xs text-slate-400 text-center py-2">尚未新增景點</p>'}</div>`;
+
+    const restaurantsHtml = `<div class="flex justify-end"><button type="button" onclick="window._addItem('restaurants')" class="px-3 py-1.5 bg-orange-500 text-white text-xs font-semibold rounded-lg">＋ 新增餐廳/小吃</button></div>
+      <div class="space-y-3">${(trip.restaurants||[]).map(r => `<div class="bg-white border-l-4 border-orange-500 border rounded-xl p-3 space-y-2 text-xs">
+        <div class="flex items-center justify-between gap-2"><input type="text" value="${esc(r.name)}" placeholder="餐廳/小吃名稱" onchange="window._updItem('restaurants','${r.id}','name',this.value,true,true)" class="flex-1 font-bold text-sm px-2 py-1 border rounded" /><button type="button" onclick="window._delItem('restaurants','${r.id}')" class="px-2 py-1 bg-rose-50 text-rose-600 rounded">刪除</button></div>
+        ${renderPlaceLinkBlock('restaurants', r)}
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2"><textarea rows="2" placeholder="特色介紹" onchange="window._updItem('restaurants','${r.id}','desc',this.value)" class="sm:col-span-2 px-2 py-1 border rounded">${esc(r.desc)}</textarea><div><label class="block text-[11px] text-slate-500 mb-0.5">預算 (NT$)</label><input type="number" value="${esc(r.budget)}" onchange="window._updItem('restaurants','${r.id}','budget',this.value)" class="w-full px-2 py-1 border rounded" /></div></div>
+      </div>`).join('') || '<p class="text-xs text-slate-400 text-center py-2">尚未新增餐廳</p>'}</div>`;
+
+    const accommodationsHtml = `<div class="flex justify-end"><button type="button" onclick="window._addItem('accommodations')" class="px-3 py-1.5 bg-purple-600 text-white text-xs font-semibold rounded-lg">＋ 新增住宿</button></div>
+      <div class="space-y-3">${(trip.accommodations||[]).map(h => `<div class="bg-white border-l-4 border-purple-600 border rounded-xl p-3 space-y-2 text-xs">
+        <div class="flex items-center justify-between gap-2"><input type="text" value="${esc(h.name)}" placeholder="飯店/民宿名稱" onchange="window._updItem('accommodations','${h.id}','name',this.value,true,true)" class="flex-1 font-bold text-sm px-2 py-1 border rounded" /><button type="button" onclick="window._delItem('accommodations','${h.id}')" class="px-2 py-1 bg-rose-50 text-rose-600 rounded">刪除</button></div>
+        ${renderPlaceLinkBlock('accommodations', h)}
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">入住</label><input type="datetime-local" value="${esc(h.checkIn)}" onchange="window._updItem('accommodations','${h.id}','checkIn',this.value)" class="w-full px-2 py-1 border rounded" /></div>
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">退房</label><input type="datetime-local" value="${esc(h.checkOut)}" onchange="window._updItem('accommodations','${h.id}','checkOut',this.value)" class="w-full px-2 py-1 border rounded" /></div>
+          <div><label class="block text-[11px] text-slate-500 mb-0.5">預算 (NT$)</label><input type="number" value="${esc(h.budget)}" onchange="window._updItem('accommodations','${h.id}','budget',this.value)" class="w-full px-2 py-1 border rounded" /></div>
+          <div class="flex items-center gap-4 pt-4"><label><input type="checkbox" ${h.breakfast?'checked':''} onchange="window._updItem('accommodations','${h.id}','breakfast',this.checked)" /> 含早餐</label><label><input type="checkbox" ${h.parking?'checked':''} onchange="window._updItem('accommodations','${h.id}','parking',this.checked)" /> 有停車場</label></div>
+          <input type="text" value="${esc(h.facilities)}" placeholder="其他特殊設施" onchange="window._updItem('accommodations','${h.id}','facilities',this.value)" class="sm:col-span-2 px-2 py-1 border rounded" />
+        </div>
+      </div>`).join('') || '<p class="text-xs text-slate-400 text-center py-2">尚未新增住宿</p>'}</div>`;
+
+    const souvenirsHtml = `<div class="flex justify-end"><button type="button" onclick="window._addItem('souvenirs')" class="px-3 py-1.5 bg-emerald-600 text-white text-xs font-semibold rounded-lg">＋ 新增伴手禮</button></div>
+      <div class="space-y-3">${(trip.souvenirs||[]).map(s => `<div class="bg-white border-l-4 border-emerald-600 border rounded-xl p-3 space-y-2 text-xs">
+        <div class="flex items-center justify-between gap-2"><input type="text" value="${esc(s.name)}" placeholder="購買地點/店家" onchange="window._updItem('souvenirs','${s.id}','name',this.value,true,true)" class="flex-1 font-bold text-sm px-2 py-1 border rounded" /><button type="button" onclick="window._delItem('souvenirs','${s.id}')" class="px-2 py-1 bg-rose-50 text-rose-600 rounded">刪除</button></div>
+        ${renderPlaceLinkBlock('souvenirs', s)}
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2"><textarea rows="2" placeholder="品項介紹" onchange="window._updItem('souvenirs','${s.id}','desc',this.value)" class="sm:col-span-2 px-2 py-1 border rounded">${esc(s.desc)}</textarea><div><label class="block text-[11px] text-slate-500 mb-0.5">預算 (NT$)</label><input type="number" value="${esc(s.budget)}" onchange="window._updItem('souvenirs','${s.id}','budget',this.value)" class="w-full px-2 py-1 border rounded" /></div></div>
+      </div>`).join('') || '<p class="text-xs text-slate-400 text-center py-2">尚未新增伴手禮</p>'}</div>`;
+
+    const sumT = (trip.transports||[]).reduce((s,x)=>s+num(x.fare)+num(x.rentFee),0);
+    const sumA = (trip.attractions||[]).reduce((s,x)=>s+(x.hasTicket?num(x.ticketPrice):0),0);
+    const sumR = (trip.restaurants||[]).reduce((s,x)=>s+num(x.budget),0);
+    const sumH = (trip.accommodations||[]).reduce((s,x)=>s+num(x.budget),0);
+    const sumS = (trip.souvenirs||[]).reduce((s,x)=>s+num(x.budget),0);
+    let budgetHtml = `<div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+      <div class="bg-white p-2.5 rounded-lg border"><div class="text-slate-500">交通小計</div><div class="font-bold">NT$ ${fmtMoney(sumT)}</div></div>
+      <div class="bg-white p-2.5 rounded-lg border"><div class="text-slate-500">門票小計</div><div class="font-bold">NT$ ${fmtMoney(sumA)}</div></div>
+      <div class="bg-white p-2.5 rounded-lg border"><div class="text-slate-500">餐飲小計</div><div class="font-bold">NT$ ${fmtMoney(sumR)}</div></div>
+      <div class="bg-white p-2.5 rounded-lg border"><div class="text-slate-500">住宿小計</div><div class="font-bold">NT$ ${fmtMoney(sumH)}</div></div>
+      <div class="bg-white p-2.5 rounded-lg border"><div class="text-slate-500">伴手禮小計</div><div class="font-bold">NT$ ${fmtMoney(sumS)}</div></div>
+      <div class="bg-teal-50 p-2.5 rounded-lg border border-teal-300"><div class="text-teal-700 font-semibold">各項預算合計</div><div class="font-extrabold text-teal-900">NT$ ${fmtMoney(sumT+sumA+sumR+sumH+sumS)}</div></div>
+    </div>`;
+
+    if (isMultiCurrency(trip)) {
+      const curs = trip.currencies?.length ? trip.currencies : (trip.currencies = JSON.parse(JSON.stringify(DEFAULT_CURRENCIES)));
+      const exSum = (trip.exchanges||[]).reduce((s,e)=>s+num(e.amount)*num(e.rate),0);
+      budgetHtml += `<div class="bg-white border rounded-xl p-3 space-y-2 text-xs"><div class="flex justify-between items-center"><span class="font-bold">💱 支援幣別（可逐步新增）</span><button type="button" onclick="window._addCurrency()" class="px-2.5 py-1 bg-indigo-600 text-white rounded-lg font-semibold">＋ 新增幣別</button></div><div class="flex flex-wrap gap-1.5">${curs.map(c=>`<span class="px-2 py-0.5 bg-slate-100 rounded border">${esc(c.code)} ${esc(c.name)} (${c.rate})</span>`).join('')}</div></div>
+      <div class="bg-white border rounded-xl p-3 space-y-2 text-xs"><div class="flex justify-between items-center"><span class="font-bold">💰 換匯明細（折合 NT$ ${fmtMoney(exSum)}）</span><button type="button" onclick="window._addExchange()" class="px-2.5 py-1 bg-teal-600 text-white rounded-lg font-semibold">＋ 新增換匯</button></div>
+      <div class="space-y-2">${(trip.exchanges||[]).map(e=>`<div class="grid grid-cols-2 sm:grid-cols-12 gap-1.5 items-center bg-slate-50 p-2 rounded-lg border">
+        <input type="date" value="${esc(e.date)}" onchange="window._updItem('exchanges','${e.id}','date',this.value)" class="sm:col-span-3 px-2 py-1 border rounded bg-white" />
+        <select onchange="window._onExCur('${e.id}',this.value)" class="sm:col-span-2 px-1 py-1 border rounded bg-white font-semibold">${curs.map(c=>`<option value="${esc(c.code)}" ${e.code===c.code?'selected':''}>${esc(c.code)} ${esc(c.name)}</option>`).join('')}</select>
+        <input type="number" step="any" value="${esc(e.amount)}" placeholder="金額" onchange="window._updItem('exchanges','${e.id}','amount',this.value,true)" class="sm:col-span-2 px-2 py-1 border rounded bg-white" />
+        <input type="number" step="any" value="${esc(e.rate)}" placeholder="匯率" onchange="window._updItem('exchanges','${e.id}','rate',this.value,true)" class="sm:col-span-2 px-2 py-1 border rounded bg-white" />
+        <div class="sm:col-span-2 font-bold text-teal-800 text-right">NT$ ${fmtMoney(num(e.amount)*num(e.rate))}</div>
+        <button type="button" onclick="window._delItem('exchanges','${e.id}')" class="sm:col-span-1 text-rose-500 font-bold text-center">✕</button>
+        <input type="text" value="${esc(e.note)}" placeholder="備註" onchange="window._updItem('exchanges','${e.id}','note',this.value)" class="col-span-2 sm:col-span-12 px-2 py-1 border rounded bg-white text-[11px]" />
+      </div>`).join('')}</div></div>`;
+    }
+
+    const remindersHtml = `<div class="space-y-2.5 text-xs">
+      <div class="flex gap-2"><input id="newReminderInput" type="text" placeholder="輸入提醒事項..." class="flex-1 px-3 py-1.5 border rounded-lg bg-white" onkeydown="if(event.key==='Enter'){event.preventDefault();window._addReminder();}" /><button type="button" onclick="window._addReminder()" class="px-3 py-1.5 bg-slate-800 text-white font-semibold rounded-lg">＋ 加入</button></div>
+      <div class="space-y-1.5">${(trip.reminders||[]).map(r=>`<div class="flex items-center justify-between bg-white px-3 py-2 rounded-lg border"><label class="flex items-center gap-2 flex-1 cursor-pointer"><input type="checkbox" ${r.done?'checked':''} onchange="window._updItem('reminders','${r.id}','done',this.checked,true)" /><span class="${r.done?'line-through text-slate-400':''}">${esc(r.text)}</span></label><button type="button" onclick="window._delItem('reminders','${r.id}')" class="text-rose-500">✕</button></div>`).join('')}</div>
+      <textarea rows="3" placeholder="📝 自由備忘錄..." onchange="window._updTrip('memo',this.value)" class="w-full px-3 py-2 border rounded-lg bg-white">${esc(trip.memo)}</textarea>
+    </div>`;
+
+    document.getElementById('accordionContainer').innerHTML = [
+      accordionShell('general','📋','1. 綜合資料','',generalHtml,isOpen('general',true)),
+      accordionShell('transports','🚄','2. 交通',`${(trip.transports||[]).length} 段`,transportsHtml,isOpen('transports')),
+      accordionShell('attractions','🏞️','3. 景點 / 地點',`${(trip.attractions||[]).length} 處`,attractionsHtml,isOpen('attractions')),
+      accordionShell('restaurants','🍜','4. 餐廳 / 小吃',`${(trip.restaurants||[]).length} 間`,restaurantsHtml,isOpen('restaurants')),
+      accordionShell('accommodations','🏨','5. 住宿',`${(trip.accommodations||[]).length} 筆`,accommodationsHtml,isOpen('accommodations')),
+      accordionShell('souvenirs','🎁','6. 伴手禮',`${(trip.souvenirs||[]).length} 筆`,souvenirsHtml,isOpen('souvenirs')),
+      accordionShell('budget','💰',isMultiCurrency(trip)?'7. 預算與多幣別換匯':'7. 預算總覽 (台幣)',`NT$ ${fmtMoney(calcTripTotalTWD(trip))}`,budgetHtml,isOpen('budget')),
+      accordionShell('reminders','⏰','8. 提醒事項',`${(trip.reminders||[]).length} 項`,remindersHtml,isOpen('reminders'))
+    ].join('');
+
+    document.querySelectorAll('.accordion-header').forEach(b => b.addEventListener('click', () => b.closest('.accordion-item').classList.toggle('open')));
+  }
+
+  /* ==================== 表單操作函式 ==================== */
+  window._updTrip = async (f, v, rr = false) => { const t = getCurrentTrip(); if (!t) return; t[f] = v; if (f === 'category' && v === 'hiking') t.mode = 'group'; await saveCurrentTrip(); if (rr) renderPlanner(); };
+  window._addItem = async (k) => {
+    const t = getCurrentTrip(); if (!t) return; t[k] = t[k] || [];
+    const d = {
+      transports: { id: uid(), type: '飛機/船', date: t.startDate||'', bookingCode: '', fare: 0, rentFee: 0, files: [] },
+      attractions: { id: uid(), name: '', category: '風景區', customCategory: '', mapUrl: '', lat: null, lng: null, desc: '', hasTicket: false, ticketPrice: 0 },
+      restaurants: { id: uid(), name: '', mapUrl: '', lat: null, lng: null, desc: '', budget: 0 },
+      accommodations: { id: uid(), name: '', mapUrl: '', lat: null, lng: null, checkIn: '', checkOut: '', budget: 0, breakfast: false, parking: false, facilities: '' },
+      souvenirs: { id: uid(), name: '', mapUrl: '', lat: null, lng: null, desc: '', budget: 0 }
+    };
+    t[k].push(d[k]); await saveCurrentTrip(true); renderPlanner();
+  };
+  window._updItem = async (k, id, f, v, rr = false, rm = false) => {
+    const t = getCurrentTrip(); if (!t) return; const it = (t[k]||[]).find(x => x.id === id); if (!it) return;
+    it[f] = v;
+    if (k === 'transports' && f === 'type') { if (v === '租汽(機)車') it.fare = 0; else it.rentFee = 0; }
+    await saveCurrentTrip(rm);
+    if (rr || ['fare','rentFee','ticketPrice','budget'].includes(f)) renderPlanner();
+  };
+  window._onPasteMapUrl = async (listKey, itemId, rawUrl) => {
+    const t = getCurrentTrip(); if (!t) return; const it = (t[listKey]||[]).find(x => x.id === itemId); if (!it) return;
+    it.mapUrl = (rawUrl || '').trim();
+    const parsed = parseGoogleMapsUrl(it.mapUrl);
+    if (parsed) {
+      if (parsed.isShort) showToast('偵測到短網址，請點「原連結」開啟後複製完整網址貼回以取得座標', 4000);
+      else {
+        if (parsed.name) it.name = parsed.name;
+        if (parsed.lat != null && parsed.lng != null) { it.lat = parsed.lat; it.lng = parsed.lng; showToast(`已擷取「${it.name || '座標'}」並標記於地圖！`); }
+      }
+    } else { it.lat = null; it.lng = null; }
+    await saveCurrentTrip(true); renderPlanner();
+    if (it.lat != null && it.lng != null) window._focusPlaceOnMap(listKey, itemId, false);
+  };
+  window._focusPlaceOnMap = (listKey, itemId, switchMobile = true) => {
+    const it = (getCurrentTrip()?.[listKey]||[]).find(x => x.id === itemId);
+    if (!it || it.lat == null || it.lng == null) return showToast('此項目尚未取得座標');
+    if (switchMobile && window.innerWidth < 1024) { state.mobileShowMap = true; updateMobilePane(); }
+    if (state.map) { state.map.setView([Number(it.lat), Number(it.lng)], 16, { animate: true }); const m = state.markerMap[itemId]; if (m) setTimeout(() => m.openPopup(), 200); }
+  };
+  window._delItem = async (k, id) => { const t = getCurrentTrip(); if (!t) return; t[k] = (t[k]||[]).filter(x => x.id !== id); await saveCurrentTrip(true); renderPlanner(); };
+  window._moveItem = async (k, i, d) => { const t = getCurrentTrip(); const a = t?.[k]||[]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; await saveCurrentTrip(); renderPlanner(); };
+  window._uploadFile = async (ow, id, fl) => { const t = getCurrentTrip(); if (!t || !fl.length) return; const up = await readFilesAsBase64(fl); if (ow==='itinerary') t.itineraryFiles=[...(t.itineraryFiles||[]),...up]; else { const x=(t.transports||[]).find(z=>z.id===id); if (x) x.files=[...(x.files||[]),...up]; } await saveCurrentTrip(); renderPlanner(); showToast(`已上傳 ${up.length} 個檔案`); };
+  window._delFile = async (ow, id, fid) => { const t = getCurrentTrip(); if (!t) return; if (ow==='itinerary') t.itineraryFiles=(t.itineraryFiles||[]).filter(f=>f.id!==fid); else { const x=(t.transports||[]).find(z=>z.id===id); if (x) x.files=(x.files||[]).filter(f=>f.id!==fid); } await saveCurrentTrip(); renderPlanner(); };
+  window._addCurrency = async () => { const t = getCurrentTrip(); if (!t) return; const code = (prompt('輸入幣別代碼（例：AUD、THB）')||'').trim().toUpperCase(); if (!code) return; t.currencies = t.currencies || JSON.parse(JSON.stringify(DEFAULT_CURRENCIES)); if (t.currencies.some(c=>c.code===code)) return showToast('該幣別已存在'); const name = (prompt(`輸入 ${code} 名稱`)||code).trim(); const rate = num(prompt(`輸入 ${code} 對台幣匯率`,'1')) || 1; t.currencies.push({ code, name, rate }); await saveCurrentTrip(); renderPlanner(); };
+  window._addExchange = async () => { const t = getCurrentTrip(); if (!t) return; t.exchanges = t.exchanges || []; const cur = (t.currencies||DEFAULT_CURRENCIES)[1] || DEFAULT_CURRENCIES[0]; t.exchanges.push({ id: uid(), date: new Date().toISOString().slice(0,10), code: cur.code, amount: 0, rate: cur.rate, note: '' }); await saveCurrentTrip(); renderPlanner(); };
+  window._onExCur = async (id, code) => { const t = getCurrentTrip(); const e = (t?.exchanges||[]).find(x=>x.id===id); const c = (t?.currencies||DEFAULT_CURRENCIES).find(x=>x.code===code); if (e && c) { e.code = code; e.rate = c.rate; } await saveCurrentTrip(); renderPlanner(); };
+  window._addReminder = async () => { const v = document.getElementById('newReminderInput')?.value.trim(); if (!v) return; const t = getCurrentTrip(); t.reminders = t.reminders || []; t.reminders.push({ id: uid(), text: v, done: false }); await saveCurrentTrip(); renderPlanner(); };
+
+  /* ==================== 地圖 ==================== */
+  function initMapIfNeeded() {
+    if (state.map) return;
+    const map = L.map('leafletMap').setView([23.6978, 120.9605], 7);
+    const layers = {
+      'Google 街道': L.tileLayer('https://mt1.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', { maxZoom: 20 }),
+      'Google 衛星混合': L.tileLayer('https://mt1.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', { maxZoom: 20 }),
+      'OpenStreetMap': L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }),
+      '臺灣通用電子地圖': L.tileLayer('https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/{z}/{y}/{x}', { maxZoom: 19 }),
+      'OpenTopoMap 登山': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', { maxZoom: 17 })
+    };
+    layers['Google 街道'].addTo(map);
+    L.control.layers(layers, null, { position: 'topright' }).addTo(map);
+    state.markersLayer = L.layerGroup().addTo(map);
+    state.map = map;
+  }
+
+  const makePin = (color, label) => L.divIcon({ className: '', html: `<div class="pin-marker" style="background:${color}"><span>${label}</span></div>`, iconSize: [28,28], iconAnchor: [14,28], popupAnchor: [0,-28] });
+
+  function refreshMapMarkers() {
+    if (!state.markersLayer) return;
+    state.markersLayer.clearLayers(); state.markerMap = {};
+    const trip = getCurrentTrip(); if (!trip) return;
+    [{ key: 'attractions', color: '#2563eb', b: '景', l: '景點' }, { key: 'restaurants', color: '#f97316', b: '食', l: '餐廳' }, { key: 'accommodations', color: '#9333ea', b: '宿', l: '住宿' }, { key: 'souvenirs', color: '#059669', b: '禮', l: '伴手禮' }]
+      .forEach(g => (trip[g.key]||[]).forEach(it => {
+        if (it.lat == null || it.lng == null || it.lat === '' || it.lng === '') return;
+        const m = L.marker([Number(it.lat), Number(it.lng)], { icon: makePin(g.color, g.b) });
+        const url = it.mapUrl || `https://www.google.com/maps/search/?api=1&query=${it.lat},${it.lng}`;
+        m.bindPopup(`<div class="text-xs space-y-1"><div class="font-bold">[${g.l}] ${esc(it.name||'未命名')}</div><a href="${esc(url)}" target="_blank" rel="noopener" class="text-blue-600 underline font-semibold">開啟 Google 地圖導航</a></div>`);
+        m.addTo(state.markersLayer); state.markerMap[it.id] = m;
+      }));
+  }
+
+  function fitMapToMarkers() {
+    if (!state.map || !state.markersLayer) return;
+    const pts = []; state.markersLayer.eachLayer(l => l.getLatLng && pts.push(l.getLatLng()));
+    if (pts.length === 1) state.map.setView(pts[0], 15);
+    else if (pts.length > 1) state.map.fitBounds(L.latLngBounds(pts), { padding: [40,40], maxZoom: 15 });
+  }
+
+  function clearTempPin() {
+    if (state.tempMarker && state.map) state.map.removeLayer(state.tempMarker);
+    state.tempMarker = null; state.tempPlace = null;
+    document.getElementById('tempPinCard').classList.add('hidden');
+  }
+
+  function quickParseMapUrl() {
+    const parsed = parseGoogleMapsUrl(document.getElementById('quickMapUrlInput').value);
+    if (!parsed) return showToast('請貼上 Google 地圖連結');
+    if (parsed.isShort) { showToast('短網址無法直接解析座標，請先開啟後複製完整網址', 3500); window.open(parsed.url, '_blank', 'noopener'); return; }
+    if (parsed.lat == null || parsed.lng == null) return showToast('找不到座標，請確認為完整的 Google 地圖連結');
+    if (state.tempMarker) state.map.removeLayer(state.tempMarker);
+    state.tempPlace = parsed;
+    state.tempMarker = L.marker([parsed.lat, parsed.lng], { icon: makePin('#e11d48', '★') }).addTo(state.map);
+    state.map.setView([parsed.lat, parsed.lng], 16);
+    document.getElementById('tempPinCoord').textContent = `${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}`;
+    document.getElementById('tempPinName').value = parsed.name || '';
+    document.getElementById('tempPinCard').classList.remove('hidden');
+  }
+
+  /* ==================== 初始化與事件 ==================== */
+  function openNewTripModal(cat = 'domestic') {
+    document.getElementById('newTripForm').reset(); document.getElementById('ntCategory').value = cat;
+    const isH = cat === 'hiking';
+    document.getElementById('ntModeWrap').classList.toggle('hidden', isH);
+    document.getElementById('ntHikingRegionWrap').classList.toggle('hidden', !isH);
+    document.getElementById('newTripModal').classList.remove('hidden');
+  }
+
+  async function duplicateTrip(id) {
+    const o = state.trips.find(t => t.id === id); if (!o) return;
+    const c = JSON.parse(JSON.stringify(o)); c.id = uid(); c.title = o.title + ' (複製)'; c.updatedAt = Date.now();
+    state.trips.unshift(c); await dbPut(c); await pushTripToSheets(c, true); showToast('已複製旅程');
+    state.currentTripId ? openTripPlanner(c.id) : renderPortal();
+  }
+
+  async function deleteTrip(id) {
+    const t = state.trips.find(x => x.id === id);
+    if (!t || !confirm(`確定刪除「${t.title}」嗎？`)) return;
+    state.trips = state.trips.filter(x => x.id !== id); await dbDelete(id); await deleteTripFromSheets(id); renderPortal(); showToast('已刪除旅程');
+  }
+
+  document.addEventListener('DOMContentLoaded', async () => {
+    // 優先讀取網址參數 ?api=...&trip=...
+    const params = new URLSearchParams(window.location.search);
+    const apiFromUrl = params.get('api');
+    const tripFromUrl = params.get('trip');
+    if (apiFromUrl) {
+      state.scriptUrl = apiFromUrl.trim();
+      localStorage.setItem(SETTINGS_KEY, state.scriptUrl);
+    } else {
+      state.scriptUrl = localStorage.getItem(SETTINGS_KEY) || '';
+    }
+    updateSyncStatusBar();
+
+    let trips = await dbGetAll();
+    if (!trips.length) { trips = createSampleTrips(); await dbReplaceAll(trips); }
+    state.trips = trips; renderPortal();
+
+    if (state.scriptUrl) await pullFromSheets(true);
+    if (tripFromUrl && state.trips.some(t => t.id === tripFromUrl)) openTripPlanner(tripFromUrl);
+
+    document.getElementById('btnPortalNewTrip').addEventListener('click', () => openNewTripModal('domestic'));
+    document.getElementById('btnPullSheets').addEventListener('click', () => pullFromSheets(false));
+    document.getElementById('btnShareLink').addEventListener('click', () => copyShareLink());
+    document.getElementById('btnShareTrip').addEventListener('click', () => copyShareLink(state.currentTripId));
+    document.getElementById('btnPushCurrent').addEventListener('click', () => pushTripToSheets(getCurrentTrip(), false));
+
+    const openSet = () => { document.getElementById('cfgScriptUrl').value = state.scriptUrl || ''; document.getElementById('sheetsStatus').textContent = ''; document.getElementById('settingsModal').classList.remove('hidden'); };
+    document.getElementById('btnPortalSettings').addEventListener('click', openSet);
+    document.getElementById('btnPlannerSettings').addEventListener('click', openSet);
+
+    const si = document.getElementById('portalSearch'), cb = document.getElementById('btnClearSearch');
+    si.addEventListener('input', e => { state.portalQuery = e.target.value; cb.classList.toggle('hidden', !state.portalQuery); renderPortal(); });
+    cb.addEventListener('click', () => { si.value = ''; state.portalQuery = ''; cb.classList.add('hidden'); renderPortal(); });
+    document.getElementById('portalTabs').addEventListener('click', e => { const b = e.target.closest('.portal-tab'); if (b) { state.portalTab = b.dataset.tab; renderPortal(); } });
+    document.getElementById('portalTripSections').addEventListener('click', e => {
+      const q = e.target.closest('[data-quick-add]'); if (q) return openNewTripModal(q.dataset.quickAdd);
+      const d = e.target.closest('[data-dup-trip]'); if (d) return duplicateTrip(d.dataset.dupTrip);
+      const x = e.target.closest('[data-del-trip]'); if (x) return deleteTrip(x.dataset.delTrip);
+      const c = e.target.closest('[data-open-trip]'); if (c) return openTripPlanner(c.dataset.openTrip);
+    });
+
+    document.getElementById('ntCategory').addEventListener('change', e => { const h = e.target.value === 'hiking'; document.getElementById('ntModeWrap').classList.toggle('hidden', h); document.getElementById('ntHikingRegionWrap').classList.toggle('hidden', !h); });
+    const closeNT = () => document.getElementById('newTripModal').classList.add('hidden');
+    document.getElementById('btnCloseNewTrip').addEventListener('click', closeNT);
+    document.getElementById('btnCancelNewTrip').addEventListener('click', closeNT);
+    document.getElementById('newTripForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      const cat = document.getElementById('ntCategory').value;
+      const nt = {
+        id: uid(), title: document.getElementById('ntTitle').value.trim(), category: cat,
+        mode: cat==='hiking'?'group':document.getElementById('ntMode').value,
+        hikingRegion: cat==='hiking'?document.getElementById('ntHikingRegion').value:'domestic',
+        startDate: document.getElementById('ntStart').value, endDate: document.getElementById('ntEnd').value,
+        location: document.getElementById('ntLocation').value.trim(), companions: document.getElementById('ntCompanions').value.trim(),
+        itineraryFiles: [], transports: [], attractions: [], restaurants: [], accommodations: [], souvenirs: [],
+        currencies: JSON.parse(JSON.stringify(DEFAULT_CURRENCIES)), exchanges: [], reminders: [], memo: '', updatedAt: Date.now()
+      };
+      state.trips.unshift(nt); await dbPut(nt); await pushTripToSheets(nt, true); closeNT(); openTripPlanner(nt.id);
+    });
+
+    document.getElementById('btnBackPortal').addEventListener('click', backToPortal);
+    document.getElementById('btnExpandAll').addEventListener('click', () => document.querySelectorAll('.accordion-item').forEach(el => el.classList.add('open')));
+    document.getElementById('btnCollapseAll').addEventListener('click', () => document.querySelectorAll('.accordion-item').forEach(el => el.classList.remove('open')));
+    document.getElementById('btnDuplicateCurrent').addEventListener('click', () => duplicateTrip(state.currentTripId));
+    document.getElementById('btnMobileToggle').addEventListener('click', () => { state.mobileShowMap = !state.mobileShowMap; updateMobilePane(); });
+    window.addEventListener('resize', updateMobilePane);
+
+    document.getElementById('btnQuickParseUrl').addEventListener('click', quickParseMapUrl);
+    document.getElementById('quickMapUrlInput').addEventListener('keydown', e => { if (e.key==='Enter') { e.preventDefault(); quickParseMapUrl(); } });
+    document.getElementById('btnOpenGoogleMaps').addEventListener('click', () => window.open('https://www.google.com/maps', '_blank', 'noopener'));
+    document.getElementById('btnFitBounds').addEventListener('click', fitMapToMarkers);
+    document.getElementById('btnCloseTempPin').addEventListener('click', clearTempPin);
+
+    document.querySelectorAll('.temp-add-btn').forEach(btn => btn.addEventListener('click', async () => {
+      if (!state.tempPlace) return;
+      const type = btn.dataset.addType, trip = getCurrentTrip(), name = document.getElementById('tempPinName').value.trim() || '新地點';
+      const base = { id: uid(), name, mapUrl: state.tempPlace.url, lat: state.tempPlace.lat, lng: state.tempPlace.lng };
+      if (type==='attractions') trip.attractions.push({ ...base, category: '風景區', customCategory: '', desc: '', hasTicket: false, ticketPrice: 0 });
+      if (type==='restaurants') trip.restaurants.push({ ...base, desc: '', budget: 0 });
+      if (type==='accommodations') trip.accommodations.push({ ...base, checkIn: '', checkOut: '', budget: 0, breakfast: false, parking: false, facilities: '' });
+      if (type==='souvenirs') trip.souvenirs.push({ ...base, desc: '', budget: 0 });
+      await saveCurrentTrip(true); renderPlanner();
+      document.querySelector(`.accordion-item[data-acc="${type}"]`)?.classList.add('open');
+      document.getElementById('quickMapUrlInput').value = ''; clearTempPin(); showToast(`已加入「${name}」`);
+    }));
+
+    document.getElementById('btnCloseSettings').addEventListener('click', () => document.getElementById('settingsModal').classList.add('hidden'));
+    document.getElementById('btnSaveScriptUrl').addEventListener('click', async () => {
+      state.scriptUrl = document.getElementById('cfgScriptUrl').value.trim();
+      localStorage.setItem(SETTINGS_KEY, state.scriptUrl);
+      updateSyncStatusBar();
+      const ok = await pullFromSheets(false);
+      document.getElementById('sheetsStatus').textContent = ok ? '✅ 連線成功！' : '❌ 連線失敗，請確認網址結尾為 /exec 且存取權限為「所有人」';
+    });
+    document.getElementById('btnPushAllSheets').addEventListener('click', async () => {
+      if (!state.scriptUrl) return showToast('請先儲存 Apps Script 網址');
+      document.getElementById('sheetsStatus').textContent = '⏳ 正在上傳全部旅程...';
+      for (const t of state.trips) await pushTripToSheets(t, true);
+      document.getElementById('sheetsStatus').textContent = `✅ 已將 ${state.trips.length} 筆旅程上傳至試算表`;
+      showToast('全部旅程上傳完成！');
+    });
+    document.getElementById('btnExportJson').addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), trips: state.trips }, null, 2)], { type: 'application/json' }));
+      a.download = `travel_planner_${new Date().toISOString().slice(0,10)}.json`; a.click(); showToast('已匯出 JSON');
+    });
+    document.getElementById('inputImportJson').addEventListener('change', async e => {
+      const f = e.target.files?.[0]; if (!f) return;
+      try {
+        const d = JSON.parse(await f.text()); const imp = Array.isArray(d) ? d : d.trips;
+        if (!Array.isArray(imp) || !confirm(`確定匯入 ${imp.length} 筆旅程並覆蓋目前資料？`)) return;
+        await dbReplaceAll(imp); state.trips = imp; document.getElementById('settingsModal').classList.add('hidden'); backToPortal(); showToast('匯入完成');
+      } catch (err) { showToast('匯入失敗：' + err.message); } finally { e.target.value = ''; }
+    });
+  });
+})();
+</script>
+</body>
+</html>
